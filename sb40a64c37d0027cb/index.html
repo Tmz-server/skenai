@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="lt"><head><meta charset="utf-8">
+<title>3D skenavimo peržiūra</title>
+<meta name="claude:search" content="Interaktyvi LiDAR taškų debesies peržiūra naršyklėje: žmogus vaikšto po nuskenuotą sodybą pirmuoju asmeniu, skraido, matuoja atstumus ir mato koordinates. Tamsus fonas, spalvoti taškai, mažas planas kampe. Point cloud viewer, LAS viewer, walkthrough.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{color-scheme:dark;--bg:#151a1d;--pan:#1f272bee;--ink:#f1f4f4;--dim:#a9b6ba;--acc:#ffd23f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+canvas,#ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#c{touch-action:none;cursor:grab;outline:none}#c.drag{cursor:grabbing}#c.meas{cursor:crosshair}
+#ov{pointer-events:none}
+#ov line{stroke:var(--acc);stroke-width:2.5}#ov circle{fill:var(--acc);stroke:#151a1d;stroke-width:2}
+button,select{font:inherit;color:inherit;background:none;border:0;border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{background:#ffffff1c}button[aria-pressed=true]{background:var(--acc);color:#151a1d;font-weight:600}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#head{position:absolute;left:16px;top:12px;max-width:calc(100% - 210px);pointer-events:none;text-shadow:0 1px 4px #000}
+#head h1{font-size:20px;line-height:1.2;margin:0;font-weight:600}#head p{margin:3px 0 0;font-size:14px;color:#d5dddf}
+#bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:4px;background:var(--pan);border-radius:12px;padding:5px;max-width:calc(100% - 20px);width:max-content}
+#set{position:absolute;right:14px;bottom:80px;background:var(--pan);border-radius:12px;padding:14px;width:270px}
+#set label{display:block;font-size:14px;color:var(--dim);margin-bottom:12px}#set select,#set input{width:100%;margin-top:4px}
+#set select{background:#2c363b;color:var(--ink)}#set input{height:32px;accent-color:var(--acc)}
+#map{position:absolute;inset:14px 14px auto auto;width:170px;height:170px;border-radius:10px;background:#0d1113;cursor:pointer}
+#info{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--pan);border-radius:10px;padding:9px 14px;font-size:15px;font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center;max-width:calc(100% - 28px)}
+#load{position:absolute;left:0;bottom:0;height:4px;background:var(--acc);width:0}
+#start{position:absolute;inset:0;display:grid;place-items:center;background:#0d1113a8;padding:16px}
+#start div{background:#1f272b;border-radius:14px;padding:24px 26px;max-width:430px}
+#start h2{margin:0 0 12px;font-size:24px;line-height:1.2}#start p{margin:0 0 9px}#start b{color:var(--acc);font-weight:600}
+#start button{background:var(--acc);color:#151a1d;font-weight:600;width:100%;margin-top:10px}
+#joy{position:absolute;left:22px;bottom:134px;width:116px;height:116px;border-radius:50%;border:2px solid #ffffff70;background:#ffffff18;touch-action:none}
+#joy i{position:absolute;left:33px;top:33px;width:46px;height:46px;border-radius:50%;background:#ffffffb0}
+[hidden]{display:none!important}.t{display:none}
+@media(pointer:coarse){.t{display:block}.m{display:none}}
+@media(max-width:600px){#map{width:112px;height:112px}#head{max-width:calc(100% - 145px)}#head h1{font-size:17px}#info{top:136px}#bar button{padding:0 10px;font-size:15px}#set{bottom:120px}}
+</style></head><body>
+<canvas id="c" tabindex="0" aria-label="3D taškų debesis"></canvas><svg id="ov"></svg>
+<div id="head"><h1 id="ttl"></h1><p id="sub">Kraunama…</p></div>
+<canvas id="map" aria-label="Planas: spustelėkite, kad ten persikeltumėte"></canvas>
+<div id="info" role="status" hidden></div>
+<div id="joy" class="t"><i></i></div>
+<div id="bar">
+<button id="walk" aria-pressed="true">Vaikščioti</button><button id="fly" aria-pressed="false">Skristi</button><button id="top">Iš viršaus</button><button id="home">Į pradžią</button><button id="meas" aria-pressed="false">Matuoti</button><button id="cfg" aria-pressed="false">Vaizdas</button><button id="full">Visas ekranas</button><button id="save" hidden>Išsaugoti kaip pradžią</button>
+</div>
+<div id="set" hidden>
+<label>Taškų spalva<select id="col"><option value="0">Tikros spalvos</option><option value="1">Pagal aukštį</option><option value="2">Pagal atspindį</option></select></label>
+<label>Taško dydis<input id="size" type="range" min="0.5" max="2.5" step="0.1" value="1.15"></label>
+<label>Šviesumas<input id="gain" type="range" min="0.6" max="3" step="0.05" value="1"></label>
+<label style="margin:0">Akių aukštis: <span id="eyeT">1,7 m</span><input id="eye" type="range" min="0.5" max="8" step="0.1" value="1.7"></label>
+</div>
+<div id="load"></div>
+<div id="start"><div><h2>Pasivaikščiokite po nuskenuotą vietą</h2>
+<p class="m"><b>Eiti:</b> rodyklės arba W A S D, greičiau – su Shift</p>
+<p class="m"><b>Dairytis:</b> laikykite pelės mygtuką ir vilkite</p>
+<p class="m"><b>Priartėti:</b> dukart spustelėkite vietą</p>
+<p class="m"><b>Lipti į kitą aukštą:</b> E aukštyn, Q žemyn</p>
+<p class="t"><b>Eiti:</b> apskritimas kairėje</p>
+<p class="t"><b>Dairytis:</b> braukite pirštu per vaizdą</p>
+<p class="t"><b>Priartėti:</b> dukart bakstelėkite vietą</p>
+<button id="go">Pradėti</button></div></div>
+<script type="module">
+import * as T from './three.module.min.js';
+const $=i=>document.getElementById(i),cv=$('c'),coarse=matchMedia('(pointer:coarse)').matches;
+const lt=(v,d=2)=>v.toFixed(d).replace('.',','),fail=t=>{$('sub').textContent=t};
+let M,ground,nodes=[],dirty=true,mode='walk',lift=0,eye=1.7,yaw=0,pitch=0,glide=null,pts=[],measuring=false;
+const pos=new T.Vector3(),keys={},joy={x:0,y:0},budget=coarse?1.8e6:7e6,loadMax=coarse?2.6e6:1e9;
+let R;try{R=new T.WebGLRenderer({canvas:cv,powerPreference:'high-performance'})}catch(e){fail('Ši naršyklė nepalaiko 3D vaizdo (WebGL). Pabandykite Chrome, Edge arba Firefox.');throw e}
+R.setPixelRatio(Math.min(devicePixelRatio,coarse?1.25:1.5));R.setClearColor(0x151a1d,1);R.outputColorSpace=T.LinearSRGBColorSpace;R.autoClear=true;
+const cam=new T.PerspectiveCamera(68,1,.08,3000);cam.up.set(0,0,1);
+const scene=new T.Scene();scene.matrixWorldAutoUpdate=false;
+const U={px:{value:1},size:{value:1.15},col:{value:0},z0:{value:0},z1:{value:1},maxP:{value:14},gain:{value:1}};
+const mat=new T.ShaderMaterial({uniforms:{...U,sp:{value:.05}},vertexShader:`
+attribute vec4 rgbi,pw;uniform float px,size,sp,z0,z1,maxP,gain;uniform int col;varying vec3 vC;varying vec2 vD;
+vec3 ramp(float t){return clamp(vec3(1.5-abs(4.*t-3.),1.5-abs(4.*t-2.),1.5-abs(4.*t-1.)),0.,1.);}
+void main(){vec4 w=modelMatrix*vec4(pw.xyz,1.),v=viewMatrix*w;gl_Position=projectionMatrix*v;
+gl_PointSize=clamp(size*1.6*min(.16,pw.w*.5*sp)*px/-v.z,1.6,maxP);vD=vec2(-v.z,gl_PointSize*-v.z/px);
+vC=col==0?min(vec3(1.),rgbi.rgb*gain):col==1?ramp(clamp((w.z-z0)/(z1-z0),0.,1.)):vec3(.12+.88*rgbi.a);}`,
+fragmentShader:(coarse?'':'#define KUGIS\n')+`varying vec3 vC;varying vec2 vD;void main(){vec2 p=gl_PointCoord-.5;float q=dot(p,p);if(q>.25)discard;gl_FragColor=vec4(vC,1.);
+#ifdef KUGIS
+float z=vD.x+q*3.*vD.y;gl_FragDepth=.5*(3000.08/2999.92-2.*3000.*.08/2999.92/z)+.5;
+#endif
+}`});
+let rt;const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
+uniforms:{c:{value:null},d:{value:null},r:{value:new T.Vector2()},nf:{value:new T.Vector2(.08,3000)}},
+vertexShader:`varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+fragmentShader:`varying vec2 u;uniform sampler2D c,d;uniform vec2 r,nf;
+float L(vec2 p){float z=texture2D(d,p).x*2.-1.;return log2(2.*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x)));}
+void main(){float z=texture2D(d,u).x;vec3 k=texture2D(c,u).rgb;if(z>=1.){gl_FragColor=vec4(mix(vec3(.075,.095,.105),vec3(.15,.2,.225),u.y),1.);return;}
+float a=L(u),s=0.;for(int i=0;i<8;i++){float t=float(i)*.7854;s+=min(.35,max(0.,a-L(u+1.4*r*vec2(cos(t),sin(t)))));}
+gl_FragColor=vec4(k*exp(-s*1.1),1.);}`})),qs=new T.Scene(),qc=new T.OrthographicCamera(-1,1,1,-1,0,1);quad.frustumCulled=false;qs.add(quad);
+function resize(){const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?80:68;cam.updateProjectionMatrix();
+const s=R.getDrawingBufferSize(new T.Vector2());rt?.dispose();rt=new T.WebGLRenderTarget(s.x,s.y,{minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthTexture:new T.DepthTexture(s.x,s.y,T.UnsignedIntType)});
+const q=quad.material.uniforms;q.c.value=rt.texture;q.d.value=rt.depthTexture;q.r.value.set(1/s.x,1/s.y);U.px.value=s.y/(2*Math.tan(cam.fov*Math.PI/360));U.maxP.value=30*R.getPixelRatio();dirty=true}
+addEventListener('resize',resize);
+
+function gz(x,y){const g=M.ground,fx=Math.min(g.nx-1.001,Math.max(0,(x-g.x0)/g.cell-.5)),fy=Math.min(g.ny-1.001,Math.max(0,(y-g.y0)/g.cell-.5));
+const i=Math.floor(fx),j=Math.floor(fy),a=fx-i,b=fy-j,z=(p,q)=>g.z[Math.min(g.ny-1,q)*g.nx+Math.min(g.nx-1,p)]/100;
+return (z(i,j)*(1-a)+z(i+1,j)*a)*(1-b)+(z(i,j+1)*(1-a)+z(i+1,j+1)*a)*b}
+function home(){const s=M.start;glide=null;yaw=s.yaw;pitch=s.pitch||0;lift=s.lift||0;setMode(s.mode||'walk');pos.set(s.x,s.y,s.mode==='fly'?s.z:gz(s.x,s.y)+eye+lift);dirty=true}
+function setMode(m){if(m==='walk'&&mode==='fly')lift=0;mode=m;$('walk').ariaPressed=m==='walk';$('fly').ariaPressed=m==='fly';dirty=true}
+const dir=()=>new T.Vector3(Math.cos(pitch)*Math.sin(yaw),Math.cos(pitch)*Math.cos(yaw),Math.sin(pitch));
+
+async function boot(){
+ resize();
+ const r=await fetch('duomenys/info.json',{cache:'no-cache'});if(!r.ok)throw 0;M=await r.json();
+ document.title=M.title;$('ttl').textContent=M.title;U.z0.value=M.zlo;U.z1.value=M.zhi;U.gain.value=$('gain').value=M.gain;home();requestAnimationFrame(tick);
+ const use=[];let cum=0;for(const l of M.levels){if(use.length&&cum+l.n>loadMax)break;use.push(l);cum+=l.n}
+ const total=use.reduce((s,l)=>s+l.n*12,0);let got=0;const m=mapInit();
+ for(const [k,l] of use.entries()){
+  const q=await fetch('duomenys/'+l.file);if(!q.ok)throw 0;
+  const buf=new Uint8Array(l.n*12);let o=0;const rd=q.body.getReader();
+  for(;;){const {done,value}=await rd.read();if(done)break;buf.set(value,o);o+=value.length;got+=value.length;const p=got/total;$('load').style.width=p*100+'%';if(p<1)fail('Kraunama '+Math.round(p*100)+' %')}
+  if(o!==buf.length)throw 0;
+  let off=0;l.tiles.forEach((n,t)=>{if(!n)return;const b=M.tiles[t],g=new T.BufferGeometry();
+   const P=new Uint16Array(buf.buffer,off,n*4),C=new Uint8Array(buf.buffer,off+n*8,n*4);off+=n*12;
+   g.setAttribute('pw',new T.BufferAttribute(P,4,true));g.setDrawRange(0,n);g.setAttribute('rgbi',new T.BufferAttribute(C,4,true));
+   const mm=mat.clone();for(const u in U)mm.uniforms[u]=U[u];
+   const o3=new T.Points(g,mm);o3.position.set(b[0],b[1],b[2]);o3.scale.set(b[3],b[4],b[5]);o3.updateMatrix();o3.matrixWorld.copy(o3.matrix);o3.matrixAutoUpdate=false;o3.frustumCulled=false;scene.add(o3);
+   nodes.push({o:o3,t,k,n,P,b,box:new T.Box3(new T.Vector3(b[0],b[1],b[2]),new T.Vector3(b[0]+b[3],b[1]+b[4],b[2]+b[5])),sp:l.f});
+   if(k<2)mapAdd(m,b,P,C,n)});
+  if(k<2)mapDone(m);dirty=true;
+ }
+ $('load').hidden=true;fail([M.by,M.date].filter(Boolean).join(' · '));
+}
+boot().catch(e=>{console.error(e);fail('Nepavyko įkelti skenavimo duomenų. Perkraukite puslapį.')});
+
+/* kiekvienam kadrui artimiausios plytelės piešiamos tankiausiai */
+const fr=new T.Frustum(),pm=new T.Matrix4();
+function cull(){cam.updateMatrixWorld();fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+ const vis=[];for(const n of nodes){n.o.visible=false;if(fr.intersectsBox(n.box)){n.pr=Math.max(1.5,n.box.distanceToPoint(pos))*Math.pow(1.45,n.k);vis.push(n)}}
+ vis.sort((a,b)=>a.pr-b.pr);let c=0;const best={};
+ for(const n of vis){if(c+n.n>budget)break;c+=n.n;n.o.visible=true;best[n.t]=Math.min(best[n.t]??99,n.sp)}
+ for(const n of vis)if(n.o.visible)n.o.material.uniforms.sp.value=best[n.t]}
+
+let last=0;
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.06,(now-last)/1000);last=now;
+ if(glide){glide.t=Math.min(1,glide.t+dt/1.1);const s=glide.t*glide.t*(3-2*glide.t);pos.lerpVectors(glide.a,glide.b,s);if(glide.t>=1)glide=null;dirty=true}
+ const f=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+joy.y,r=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,u=(keys.KeyE?1:0)-(keys.KeyQ?1:0);
+ if(f||r||u){glide=null;const v=(mode==='fly'?8:2.6)*(keys.ShiftLeft||keys.ShiftRight?3:1)*dt;
+  if(mode==='fly')pos.addScaledVector(dir(),f*v);else{pos.x+=Math.sin(yaw)*f*v;pos.y+=Math.cos(yaw)*f*v}
+  pos.x+=Math.cos(yaw)*r*v;pos.y-=Math.sin(yaw)*r*v;if(mode==='fly')pos.z+=u*v;else lift=Math.max(-10,lift+u*2.2*dt);
+  const e=M.ext;pos.x=Math.min(e[2]+30,Math.max(e[0]-30,pos.x));pos.y=Math.min(e[3]+30,Math.max(e[1]-30,pos.y));dirty=true}
+ if(mode==='walk'&&!glide){const z=gz(pos.x,pos.y)+eye+lift,d=z-pos.z;if(Math.abs(d)>.002){pos.z+=d*Math.min(1,dt*8);dirty=true}}
+ if(dirty)draw()}
+function draw(){dirty=false;cam.position.copy(pos);cam.lookAt(pos.clone().add(dir()));cull();
+ R.setRenderTarget(rt);R.render(scene,cam);R.setRenderTarget(null);R.render(qs,qc);overlay();mapDraw()}
+function overlay(){if(!pts.length){$('ov').innerHTML='';return}
+ const q=pts.map(p=>{const v=p.clone().project(cam);return v.z<1?[(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight]:null}),A=q[0],B=q[1];
+ $('ov').innerHTML=(A&&B?`<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}"/>`:'')+q.map(p=>p?`<circle cx="${p[0]}" cy="${p[1]}" r="6"/>`:'').join('')}
+
+function pick(cx,cy){const d=new T.Vector3(cx/innerWidth*2-1,1-cy/innerHeight*2,.5).unproject(cam).sub(pos).normalize(),ray=new T.Ray(pos.clone(),d);
+ const tol=9*2*Math.tan(cam.fov*Math.PI/360)/innerHeight,t2=tol*tol;let best=1e9,hit=null;const bx=new T.Box3();
+ for(const n of nodes){if(!n.o.visible)continue;const near=n.box.distanceToPoint(pos);if(near>best)continue;bx.copy(n.box).expandByScalar(.05+tol*(near+20));if(!ray.intersectsBox(bx))continue;
+  const b=n.b,P=n.P,sx=b[3]/65535,sy=b[4]/65535,sz=b[5]/65535,ox=b[0]-pos.x,oy=b[1]-pos.y,oz=b[2]-pos.z;
+  for(let i=0;i<P.length;i+=4){const x=P[i]*sx+ox,y=P[i+1]*sy+oy,z=P[i+2]*sz+oz,t=x*d.x+y*d.y+z*d.z;if(t<.15||t>best)continue;
+   const e=(x*x+y*y+z*z-t*t)/(t*t);if(e<t2){const s=t*(1+.04*e/t2);if(s<best){best=s;hit=[x,y,z]}}}}
+ return hit&&new T.Vector3(...hit).add(pos)}
+function info(t){$('info').hidden=!t;$('info').textContent=t||''}
+function tap(x,y){if(!M||!measuring)return;const p=pick(x,y);if(!p){info('Čia taškų nėra, spustelėkite ant paviršiaus');return}
+ if(pts.length>1)pts=[];pts.push(p);dirty=true;
+ if(pts.length===2){const [a,b]=pts,h=Math.hypot(a.x-b.x,a.y-b.y);info(`Atstumas ${lt(a.distanceTo(b))} m\nHorizontaliai ${lt(h)} m, aukščių skirtumas ${lt(Math.abs(a.z-b.z))} m`)}
+ else{const o=M.origin;info((M.lks?`X ${lt(o[1]+p.y)}  Y ${lt(o[0]+p.x)}  H ${lt(o[2]+p.z)}\n`:'')+'Spustelėkite antrą tašką')}}
+function goTo(x,y){const p=pick(x,y);if(!p)return;const d=p.clone().sub(pos),L=Math.hypot(d.x,d.y),b=new T.Vector3();
+ if(mode==='walk'){const k=Math.max(0,L-1.5)/(L||1);b.set(pos.x+d.x*k,pos.y+d.y*k,0);b.z=gz(b.x,b.y)+eye+lift}else b.copy(pos).addScaledVector(d,.75);
+ glide={a:pos.clone(),b,t:0}}
+
+let pd=null,lastTap=0;
+cv.onpointerdown=e=>{cv.focus({preventScroll:true});if(pd)return;try{cv.setPointerCapture(e.pointerId)}catch(_){}pd={id:e.pointerId,x:e.clientX,y:e.clientY,m:0}};
+cv.onpointermove=e=>{if(!pd||pd.id!==e.pointerId)return;const dx=e.clientX-pd.x,dy=e.clientY-pd.y;pd.m+=Math.abs(dx)+Math.abs(dy);pd.x=e.clientX;pd.y=e.clientY;if(pd.m<6)return;
+ cv.classList.add('drag');const k=(coarse?1.5:1)*cam.fov*Math.PI/180/innerHeight;yaw-=dx*k;pitch=Math.max(-1.55,Math.min(1.55,pitch+dy*k));dirty=true};
+cv.onpointerup=e=>{if(!pd||pd.id!==e.pointerId)return;const c=pd.m<6;pd=null;cv.classList.remove('drag');if(!c)return;
+ if(measuring){tap(e.clientX,e.clientY);return}const n=performance.now();if(n-lastTap<380){goTo(e.clientX,e.clientY);lastTap=0}else lastTap=n};
+cv.onpointercancel=()=>{pd=null;cv.classList.remove('drag')};
+cv.addEventListener('wheel',e=>{e.preventDefault();if(!M)return;const s=-Math.sign(e.deltaY)*(mode==='fly'?2.5:.8);glide=null;if(mode==='fly')pos.addScaledVector(dir(),s);else{pos.x+=Math.sin(yaw)*s;pos.y+=Math.cos(yaw)*s}dirty=true},{passive:false});
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||/INPUT|SELECT/.test(e.target.tagName))return;if(e.code==='Escape'){pts=[];info('');dirty=true}if(/^(Key[WASDQE]|Arrow|Shift)/.test(e.code)&&$('start').hidden){keys[e.code]=true;if(e.code.startsWith('Arrow'))e.preventDefault()}});
+addEventListener('keyup',e=>{keys[e.code]=false});addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+const J=$('joy'),jm=e=>{const b=J.getBoundingClientRect();let x=(e.clientX-b.left)/b.width*2-1,y=1-(e.clientY-b.top)/b.height*2;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}joy.x=x;joy.y=y;J.firstElementChild.style.transform=`translate(${x*36}px,${-y*36}px)`};
+J.onpointerdown=e=>{J.setPointerCapture(e.pointerId);jm(e)};J.onpointermove=e=>{if(J.hasPointerCapture(e.pointerId))jm(e)};J.onpointerup=J.onpointercancel=()=>{joy.x=joy.y=0;J.firstElementChild.style.transform=''};
+
+$('go').onclick=()=>{$('start').hidden=true;cv.focus()};
+$('walk').onclick=()=>{glide=null;setMode('walk')};$('fly').onclick=()=>setMode('fly');$('home').onclick=()=>M&&home();
+$('top').onclick=()=>{if(!M)return;const e=M.ext,w=e[2]-e[0],h=e[3]-e[1];setMode('fly');yaw=0;pitch=-1.5;const t=Math.tan(cam.fov*Math.PI/360);glide={a:pos.clone(),b:new T.Vector3((e[0]+e[2])/2,(e[1]+e[3])/2-2,M.zlo+Math.max(h,w/cam.aspect)*.56/t),t:0};dirty=true};
+$('meas').onclick=()=>{measuring=!measuring;$('meas').ariaPressed=measuring;cv.classList.toggle('meas',measuring);pts=[];info(measuring?'Spustelėkite pirmą tašką':'');dirty=true};
+$('cfg').onclick=()=>{const s=$('set');s.hidden=!s.hidden;$('cfg').ariaPressed=!s.hidden};
+$('col').onchange=e=>{U.col.value=+e.target.value;dirty=true};$('size').oninput=e=>{U.size.value=+e.target.value;dirty=true};
+$('gain').oninput=e=>{U.gain.value=+e.target.value;dirty=true};
+$('eye').oninput=e=>{eye=+e.target.value;$('eyeT').textContent=lt(eye,1)+' m';dirty=true};
+$('full').onclick=()=>{const p=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();p?.catch?.(()=>info('Naršyklė neleido viso ekrano'))};if(!document.documentElement.requestFullscreen)$('full').hidden=true;
+if(location.hostname==='127.0.0.1'&&location.search==='?rengti'){$('save').hidden=false;$('save').onclick=async()=>{const s={x:pos.x,y:pos.y,z:pos.z,yaw,pitch,lift,mode,gain:U.gain.value};const r=await fetch('pradzia',{method:'POST',headers:{'X-Perziura':'1'},body:JSON.stringify(s)}).catch(()=>0);if(r?.ok)M.start=s;info(r?.ok?'Pradžios vieta išsaugota':'Išsaugoti nepavyko')}}
+
+/* planas */
+const mc=$('map');let base;
+function mapInit(){const S=mc.width=mc.height=340,e=M.ext,k=S*.94/Math.max(e[2]-e[0],e[3]-e[1]);base=document.createElement('canvas');base.width=base.height=S;
+ return{S,k,cx:(e[0]+e[2])/2,cy:(e[1]+e[3])/2,z:new Float32Array(S*S).fill(-1e9),im:new ImageData(S,S)}}
+let mp;function mapAdd(m,b,P,C,n){mp=m;const{S,k,z,im}=m;for(let i=0;i<n;i++){const x=Math.round(S/2+(b[0]+P[i*4]/65535*b[3]-m.cx)*k),y=Math.round(S/2-(b[1]+P[i*4+1]/65535*b[4]-m.cy)*k);if(x<0||y<0||x>=S-1||y>=S-1)continue;const h=P[i*4+2]/65535*b[5]+b[2];
+ for(const j of[y*S+x,y*S+x+1,y*S+S+x]){if(h>z[j]){z[j]=h;im.data.set([C[i*4],C[i*4+1],C[i*4+2],255],j*4)}}}}
+function mapDone(m){base.getContext('2d').putImageData(m.im,0,0)}
+function mapDraw(){if(!mp)return;const g=mc.getContext('2d'),{S,k}=mp;g.clearRect(0,0,S,S);g.drawImage(base,0,0);g.save();g.translate(S/2+(pos.x-mp.cx)*k,S/2-(pos.y-mp.cy)*k);g.rotate(yaw);g.fillStyle='#ffd23f55';g.beginPath();g.moveTo(0,0);g.arc(0,0,70,-Math.PI/2-.55,-Math.PI/2+.55);g.fill();g.fillStyle='#ffd23f';g.strokeStyle='#151a1d';g.lineWidth=3;g.beginPath();g.arc(0,0,9,0,7);g.fill();g.stroke();g.restore()}
+mc.onclick=e=>{if(!mp)return;const b=mc.getBoundingClientRect(),x=mp.cx+((e.clientX-b.left)/b.width-.5)*mp.S/mp.k,y=mp.cy-((e.clientY-b.top)/b.height-.5)*mp.S/mp.k;if(mode==='walk')lift=0;glide={a:pos.clone(),b:new T.Vector3(x,y,mode==='walk'?gz(x,y)+eye:pos.z),t:0}};
+</script></body></html>
